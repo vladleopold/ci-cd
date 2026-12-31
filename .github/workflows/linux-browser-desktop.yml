@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - ".github/workflows/linux-browser-desktop.yml"
+      - "runner-trigger.md"
   workflow_dispatch:
 
 permissions:
