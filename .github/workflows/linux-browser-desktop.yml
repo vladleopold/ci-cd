@@ -128,7 +128,7 @@ jobs:
       - name: Broker heartbeat (stopped)
         if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'success' }}
         env:
-          SESSION_ID: ${{ github.event.inputs.session_id }}
+          SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
         shell: bash
         run: |
@@ -138,9 +138,9 @@ jobs:
           jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"stopped"}' > /tmp/session-heartbeat.json
           curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Broker heartbeat (failed)
-        if: ${{ always() && github.event.inputs.session_id != '' && steps.desktop.outcome == 'failure' }}
+        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'failure' }}
         env:
-          SESSION_ID: ${{ github.event.inputs.session_id }}
+          SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
         shell: bash
         run: |
