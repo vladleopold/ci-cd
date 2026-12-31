@@ -122,6 +122,7 @@ jobs:
           test -s chromium-browser.png
           test -s linux-desktop.png
       - name: Verify VNC and noVNC listeners
+        id: verify
         if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
@@ -130,7 +131,7 @@ jobs:
           ss -ltn | grep -E '127\.0\.0\.1:(5900|6080)'
           echo "VNC and noVNC listener checks passed."
       - name: Broker heartbeat (stopped)
-        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'success' }}
+        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'success' && steps.verify.outcome == 'success' }}
         env:
           SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
@@ -142,7 +143,7 @@ jobs:
           jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"stopped"}' > /tmp/session-heartbeat.json
           curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Broker heartbeat (failed)
-        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'failure' }}
+        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && (failure() || cancelled()) }}
         env:
           SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
