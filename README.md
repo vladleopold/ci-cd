@@ -36,3 +36,16 @@ This is a GitHub-hosted ephemeral runner, not a persistent desktop or self-hoste
 ## Cloudflare integration
 
 Planned integration belongs in the SA Cloudflare control plane: Worker session API, short-lived session leases, GitHub Actions dispatch/cancel, GitHub OIDC verification, Cloudflare Tunnel and Access-protected noVNC ingress. No Cloudflare Worker, Tunnel, DNS record, or Access application is provisioned by this repository yet.
+
+
+## Symbiotyc Cloud handoff
+
+The Cloud-owned copy of this capability is staged in [SYMBIOTYC/CLOUD-COMPUTE PR #37](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/pull/37). It uses the workflow `.github/workflows/ubuntu-browser-desktop.yml` and a separate PR smoke workflow without OIDC. The Cloud version is intended to become the platform-owned runner template; this repository remains the prototype and evidence source.
+
+The Cloud PR is not merged or deployed. Its latest smoke run is still being verified. The broker has no deployed endpoint, and no public viewer is available. Do not expose this repository's loopback-only, no-password VNC listener through a public tunnel.
+
+The Cloud platform overview and API boundary are documented in:
+- [CLOUD-COMPUTE runner docs](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/tree/main/docs)
+- [SYMBIOTYC-CLOUD architecture PR #78](https://github.com/SYMBIOTYC/SYMBIOTYC-CLOUD/pull/78)
+- [Public Cloud API Wiki PR #35](https://github.com/SpineAnimator/CLOUD/pull/35)
+- [SA-Wiki integration](https://github.com/SpineAnimator/SA-wiki/blob/main/docs/118-linux-browser-desktop-runner-cloudflare-2026-12-31.md)
