@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/linux-browser-desktop.yml"
       - "runner-trigger.md"
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       session_id:
@@ -18,24 +20,41 @@ permissions:
 
 concurrency:
   group: linux-browser-desktop-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   desktop-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
+      - name: Claim queued browser session
+        id: claim
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BROKER_URL"
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          claim_json=$(curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/claim" -H "Authorization: Bearer $oidc_token")
+          session_id=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.session?.id||"")})' <<<"$claim_json")
+          echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
       - name: Install desktop and VNC stack
+        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb xfce4 xfce4-terminal dbus-x11 x11vnc novnc websockify \
             imagemagick curl xdotool
       - name: Install Playwright Chromium
+        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
       - name: Start virtual Linux desktop
+        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -59,9 +78,9 @@ jobs:
           done
           echo "XFCE, Xvfb, x11vnc and noVNC started on loopback."
       - name: Broker heartbeat (running)
-        if: ${{ github.event.inputs.session_id != '' }}
+        if: ${{ github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         env:
-          SESSION_ID: ${{ github.event.inputs.session_id }}
+          SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
         shell: bash
         run: |
@@ -73,6 +92,7 @@ jobs:
           jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"running"}' > /tmp/session-heartbeat.json
           curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Open Chromium in the desktop and capture screenshots
+        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         id: desktop
         shell: bash
         run: |
@@ -98,6 +118,7 @@ jobs:
           test -s chromium-browser.png
           test -s linux-desktop.png
       - name: Verify VNC and noVNC listeners
+        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -105,7 +126,7 @@ jobs:
           ss -ltn | grep -E '127\.0\.0\.1:(5900|6080)'
           echo "VNC and noVNC listener checks passed."
       - name: Broker heartbeat (stopped)
-        if: ${{ always() && github.event.inputs.session_id != '' && steps.desktop.outcome == 'success' }}
+        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'success' }}
         env:
           SESSION_ID: ${{ github.event.inputs.session_id }}
           BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
