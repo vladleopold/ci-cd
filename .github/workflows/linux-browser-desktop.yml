@@ -6,9 +6,15 @@ on:
       - ".github/workflows/linux-browser-desktop.yml"
       - "runner-trigger.md"
   workflow_dispatch:
+    inputs:
+      session_id:
+        description: Broker-issued browser session UUID
+        required: false
+        type: string
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: linux-browser-desktop-${{ github.ref }}
@@ -52,7 +58,22 @@ jobs:
             sleep 1
           done
           echo "XFCE, Xvfb, x11vnc and noVNC started on loopback."
+      - name: Broker heartbeat (running)
+        if: ${{ github.event.inputs.session_id != '' }}
+        env:
+          SESSION_ID: ${{ github.event.inputs.session_id }}
+          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BROKER_URL"
+          [[ "$SESSION_ID" =~ ^[0-9a-fA-F-]{36}$ ]]
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=symbiotyc-browser-session-broker" | sed 's/ /%20/g')
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"running"}' > /tmp/session-heartbeat.json
+          curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Open Chromium in the desktop and capture screenshots
+        id: desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -83,6 +104,18 @@ jobs:
           curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null
           ss -ltn | grep -E '127\.0\.0\.1:(5900|6080)'
           echo "VNC and noVNC listener checks passed."
+      - name: Broker heartbeat (stopped)
+        if: ${{ always() && github.event.inputs.session_id != '' && steps.desktop.outcome == 'success' }}
+        env:
+          SESSION_ID: ${{ github.event.inputs.session_id }}
+          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL& audience=symbiotyc-browser-session-broker")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"stopped"}' > /tmp/session-heartbeat.json
+          curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Upload desktop evidence
         if: always()
         uses: actions/upload-artifact@v4
