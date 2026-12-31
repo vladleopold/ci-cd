@@ -69,10 +69,10 @@ jobs:
             console.log('CHROMIUM_TITLE=' + await page.title());
             console.log('CHROMIUM_URL=' + page.url());
             await page.waitForTimeout(3000);
+            require('child_process').execFileSync('import', ['-display', ':99', '-window', 'root', 'linux-desktop.png']);
             await browser.close();
           })().catch(error => { console.error(error); process.exit(1); });
           NODE
-          import -display :99 -window root linux-desktop.png
           test -s chromium-browser.png
           test -s linux-desktop.png
       - name: Verify VNC and noVNC listeners
