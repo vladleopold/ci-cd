@@ -51,4 +51,4 @@ The Cloud platform overview and API boundary are documented in:
 - [SA-Wiki integration](https://github.com/SpineAnimator/SA-wiki/blob/main/docs/118-linux-browser-desktop-runner-cloudflare-2026-12-31.md)
 
 
-Latest prototype smoke verification: [run #?](https://github.com/vladleopold/ci-cd/actions/runs/53013887357) — all seven desktop smoke steps passed. This confirms the GitHub-hosted desktop stack only; no broker endpoint or public viewer is active.
+Latest prototype smoke verification: [run 53013887357](https://github.com/vladleopold/ci-cd/actions/runs/53013887357) — all seven desktop smoke steps passed. This confirms the GitHub-hosted desktop stack only; no broker endpoint or public viewer is active.
