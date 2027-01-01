@@ -57,22 +57,9 @@ jobs:
           fi
           token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
           oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
-          printf '%s' "$oidc_token" | node -e '
-            let s = "";
-            process.stdin.on("data", d => s += d).on("end", () => {
-              const part = s.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-              const padded = part + "=".repeat((4 - part.length % 4) % 4);
-              const c = JSON.parse(Buffer.from(padded, "base64").toString("utf8"));
-              console.log("OIDC_CLAIMS=" + JSON.stringify({
-                iss:c.iss, aud:c.aud, sub:c.sub, repository:c.repository,
-                ref:c.ref, workflow_ref:c.workflow_ref, event_name:c.event_name,
-                iat:c.iat, exp:c.exp, nbf:c.nbf
-              }));
-            });
-          '
           claim_status=$(curl -sS -o /tmp/broker-claim.json -w "%{http_code}" -X POST "$BROKER_URL/v1/browser-sessions/claim" -H "Authorization: Bearer $oidc_token")
-          cat /tmp/broker-claim.json
           if [[ "$claim_status" != "200" ]]; then
+            cat /tmp/broker-claim.json
             echo "Broker claim failed with HTTP $claim_status"
             exit 1
           fi
