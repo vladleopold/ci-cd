@@ -5,6 +5,12 @@ on:
     paths:
       - ".github/workflows/linux-browser-desktop.yml"
       - "runner-trigger.md"
+  pull_request:
+    paths:
+      - ".github/workflows/linux-browser-desktop.yml"
+      - "runner-trigger.md"
+      - "scripts/session-lifecycle.cjs"
+      - "tests/session-lifecycle.test.cjs"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -27,6 +33,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      - name: Checkout runner source
+        uses: actions/checkout@v4
+      - name: Test session lifecycle policy
+        run: node --test tests/session-lifecycle.test.cjs
       - name: Claim queued browser session
         id: claim
         if: ${{ github.event_name == 'schedule' }}
@@ -107,6 +117,7 @@ jobs:
           export DISPLAY=:99
           node <<'NODE'
           const { chromium } = require('playwright');
+          const { sessionLifecycleAction } = require('./scripts/session-lifecycle.cjs');
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
           async function oidcToken() {
             const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
@@ -146,8 +157,13 @@ jobs:
                 const response = await fetch(process.env.BROKER_URL + '/v1/browser-sessions/' + process.env.SESSION_ID, { cache: 'no-store' });
                 if (!response.ok) throw new Error('Broker session lookup failed: ' + response.status);
                 const session = (await response.json()).session;
-                if (!session || ['stopping', 'stopped', 'failed'].includes(session.status)) break;
-                if (session.expiresAt && Date.parse(session.expiresAt) <= Date.now()) break;
+                const action = sessionLifecycleAction(session);
+                if (action === 'exit') break;
+                if (action === 'stop') {
+                  await heartbeat('stopped');
+                  console.log('BROWSER_SESSION=stopped');
+                  break;
+                }
                 if (Date.now() >= nextHeartbeat) {
                   await heartbeat('running');
                   nextHeartbeat = Date.now() + 25000;
@@ -173,18 +189,6 @@ jobs:
           curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null
           ss -ltn | grep -E '127\.0\.0\.1:(5900|6080)'
           echo "VNC and noVNC listener checks passed."
-      - name: Broker heartbeat (stopped)
-        if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && steps.desktop.outcome == 'success' && steps.verify.outcome == 'success' }}
-        env:
-          SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
-          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
-          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
-          jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"stopped"}' > /tmp/session-heartbeat.json
-          curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Broker heartbeat (failed)
         if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && (failure() || cancelled()) }}
         env:
