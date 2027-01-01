@@ -1,0 +1,27 @@
+name: Configure Browser Session Broker URL
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/configure-browser-session-broker-url.yml"
+
+permissions:
+  actions: write
+
+jobs:
+  configure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Set repository broker URL variable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SESSION_BROKER_URL: "https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev"
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh variable set SESSION_BROKER_URL --body "$SESSION_BROKER_URL" --repo "$GH_REPO"
+          echo "SESSION_BROKER_URL repository variable configured."
