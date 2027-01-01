@@ -1,4 +1,5 @@
 name: Probe Browser Session Broker OIDC
+# One-time diagnostic dispatch using repository-scoped Actions permissions.
 
 on:
   push:
