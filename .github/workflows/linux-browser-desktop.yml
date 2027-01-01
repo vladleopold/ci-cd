@@ -1,18 +1,4 @@
-name: Linux Browser Desktop (Ubuntu + Chromium + VNC)
-
 on:
-  push:
-    paths:
-      - ".github/workflows/linux-browser-desktop.yml"
-      - "runner-trigger.md"
-  pull_request:
-    paths:
-      - ".github/workflows/linux-browser-desktop.yml"
-      - "runner-trigger.md"
-      - "scripts/session-lifecycle.cjs"
-      - "tests/session-lifecycle.test.cjs"
-  schedule:
-    - cron: "3-58/5 * * * *"
   workflow_dispatch:
     inputs:
       session_id:
