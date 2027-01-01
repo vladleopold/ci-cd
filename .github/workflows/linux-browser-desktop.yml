@@ -98,15 +98,13 @@ jobs:
       - name: Open Chromium in the desktop and capture screenshots
         if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
         id: desktop
+        env:
+          SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
+          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
         shell: bash
         run: |
           set -euo pipefail
           export DISPLAY=:99
-          SESSION_ID="${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}" \\
-          BROKER_URL="${{ vars.SESSION_BROKER_URL }}" \\
-          GITHUB_RUN_ID="$GITHUB_RUN_ID" \\
-          ACTIONS_ID_TOKEN_REQUEST_URL="$ACTIONS_ID_TOKEN_REQUEST_URL" \\
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN="$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
           node <<'NODE'
           const { chromium } = require('playwright');
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
