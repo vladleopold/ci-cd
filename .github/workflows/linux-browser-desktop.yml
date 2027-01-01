@@ -66,6 +66,49 @@ jobs:
           claim_json=$(cat /tmp/broker-claim.json)
           session_id=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.session?.id||"")})' <<<"$claim_json")
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
+      - name: Verify deployed Broker heartbeat OIDC, CORS and creation gate
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true }}
+        env:
+          BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          heartbeat_status=$(curl -sS -o /tmp/broker-heartbeat-probe.json -w "%{http_code}" \
+            -X POST "$BROKER_URL/v1/browser-sessions/00000000-0000-4000-8000-000000000001/heartbeat" \
+            -H "Authorization: Bearer $oidc_token" \
+            -H "Content-Type: application/json" \
+            --data '{"runId":0,"state":"running"}')
+          [[ "$heartbeat_status" == "400" ]]
+          jq -e '.error == "invalid_run_id"' /tmp/broker-heartbeat-probe.json >/dev/null
+          echo "Broker heartbeat accepted the OIDC identity and rejected the invalid test payload."
+
+          allowed_status=$(curl -sS -D /tmp/broker-cors-allowed.headers -o /dev/null -w "%{http_code}" \
+            -X OPTIONS "$BROKER_URL/v1/browser-sessions" \
+            -H "Origin: https://spineanimator.github.io" \
+            -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: content-type")
+          [[ "$allowed_status" == "204" ]]
+          grep -qi '^access-control-allow-origin: https://spineanimator.github.io' /tmp/broker-cors-allowed.headers
+
+          denied_status=$(curl -sS -o /tmp/broker-cors-denied.json -w "%{http_code}" \
+            -X OPTIONS "$BROKER_URL/v1/browser-sessions" \
+            -H "Origin: https://evil.example" \
+            -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: content-type")
+          [[ "$denied_status" == "403" ]]
+          echo "Broker CORS allowlist accepted the official site and rejected an unlisted origin."
+
+          create_status=$(curl -sS -o /tmp/broker-create-gate.json -w "%{http_code}" \
+            -X POST "$BROKER_URL/v1/browser-sessions" \
+            -H "Content-Type: application/json" \
+            --data '{"ttlSeconds":600,"idempotencyKey":"7f7b89f8-9c8a-4b9f-9f3d-1bba2c0e9a61"}')
+          [[ "$create_status" == "503" ]]
+          jq -e '.error == "session_creation_disabled"' /tmp/broker-create-gate.json >/dev/null
+          echo "Broker public session creation remains disabled."
+
       - name: Install desktop and VNC stack
         if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
         run: |
