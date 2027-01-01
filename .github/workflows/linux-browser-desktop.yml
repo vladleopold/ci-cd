@@ -41,7 +41,7 @@ jobs:
         id: claim
         if: ${{ github.event_name == 'schedule' }}
         env:
-          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+          BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
           set -euo pipefail
@@ -95,7 +95,7 @@ jobs:
         if: ${{ github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         env:
           SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
-          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+          BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
           set -euo pipefail
@@ -110,7 +110,7 @@ jobs:
         id: desktop
         env:
           SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
-          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+          BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
           set -euo pipefail
@@ -193,7 +193,7 @@ jobs:
         if: ${{ always() && (github.event.inputs.session_id != '' || steps.claim.outputs.session_id != '') && (failure() || cancelled()) }}
         env:
           SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
-          BROKER_URL: ${{ vars.SESSION_BROKER_URL }}
+          BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
           set -euo pipefail
