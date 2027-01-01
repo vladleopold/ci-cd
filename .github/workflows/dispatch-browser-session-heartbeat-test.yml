@@ -1,0 +1,26 @@
+name: Dispatch Browser Session Heartbeat Test
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/dispatch-browser-session-heartbeat-test.yml"
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch one OIDC-only test session
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run linux-browser-desktop.yml --repo "$GH_REPO" --ref main -f session_test=true
+          echo "Dispatched one OIDC-only browser session heartbeat test."
