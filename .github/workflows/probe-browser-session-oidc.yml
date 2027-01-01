@@ -1,5 +1,5 @@
 name: Probe Browser Session Broker OIDC
-# One-time diagnostic dispatch using repository-scoped Actions permissions. Re-run for current OIDC claims.
+# One-time diagnostic dispatch using repository-scoped Actions permissions. Re-run after the Broker deployed immutable subject validation.
 
 on:
   push:
