@@ -19,6 +19,11 @@ on:
         description: Broker-issued browser session UUID
         required: false
         type: string
+      oidc_probe:
+        description: Verify Broker OIDC claim and exit without launching a desktop if the queue is empty
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -39,7 +44,7 @@ jobs:
         run: node --test tests/session-lifecycle.test.cjs
       - name: Claim queued browser session
         id: claim
-        if: ${{ github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true) }}
         env:
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
@@ -56,19 +61,19 @@ jobs:
           session_id=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.session?.id||"")})' <<<"$claim_json")
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
       - name: Install desktop and VNC stack
-        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
+        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb xfce4 xfce4-terminal dbus-x11 x11vnc novnc websockify \
             imagemagick curl xdotool
       - name: Install Playwright Chromium
-        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
+        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
       - name: Start virtual Linux desktop
-        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
+        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -106,7 +111,7 @@ jobs:
           jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"running"}' > /tmp/session-heartbeat.json
           curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Open Chromium in the desktop and capture screenshots
-        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
+        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
         id: desktop
         env:
           SESSION_ID: ${{ github.event.inputs.session_id || steps.claim.outputs.session_id }}
@@ -182,7 +187,7 @@ jobs:
           test -s linux-desktop.png
       - name: Verify VNC and noVNC listeners
         id: verify
-        if: ${{ github.event_name != 'schedule' || steps.claim.outputs.session_id != '' }}
+        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
