@@ -1,0 +1,26 @@
+name: Probe Browser Session Broker OIDC
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/probe-browser-session-oidc.yml"
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch one-time no-desktop OIDC probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run linux-browser-desktop.yml --ref main -f oidc_probe=true
+          echo "Dispatched Broker OIDC probe with no desktop launch when queue is empty."
