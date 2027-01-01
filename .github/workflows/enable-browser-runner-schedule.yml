@@ -1,0 +1,26 @@
+name: Enable Scheduled Browser Runner
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/enable-browser-runner-schedule.yml"
+
+permissions:
+  actions: write
+
+jobs:
+  enable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Enable the scheduled Linux Browser Desktop workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method PUT "repos/$GH_REPO/actions/workflows/linux-browser-desktop.yml/enable"
+          echo "Scheduled Linux Browser Desktop workflow enabled."
