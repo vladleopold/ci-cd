@@ -1,54 +1,32 @@
-# Ubuntu Browser Desktop Runner
+# Linux Browser Desktop Runner — Prototype
 
-Ephemeral Ubuntu 24.04 GitHub Actions desktop for Chromium browser automation and visual QA.
+**Legacy prototype.** The canonical organization-owned Runner is now [`SYMBIOTYC/UBUNTU-RUNNER`](https://github.com/SYMBIOTYC/UBUNTU-RUNNER). This repository is retained as the historical source/evidence repository and is no longer trusted by the deployed Browser Session Broker.
 
-## Included stack
+## Canonical replacement
 
-- Xvfb virtual display (`:99`, 1440×900)
-- XFCE desktop session
-- Playwright-managed Chromium running in headed mode
-- x11vnc VNC/RFB server bound to loopback TCP 5900
-- noVNC + websockify bound to loopback HTTP 6080
-- Screenshot evidence uploaded to Actions artifacts
+- Main Runner: [SYMBIOTYC/UBUNTU-RUNNER](https://github.com/SYMBIOTYC/UBUNTU-RUNNER)
+- Desktop workflow: [linux-browser-desktop.yml](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/blob/main/.github/workflows/linux-browser-desktop.yml)
+- PR smoke workflow (no OIDC): [linux-browser-desktop-pr.yml](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/blob/main/.github/workflows/linux-browser-desktop-pr.yml)
+- Browser Session Broker deployment and exact OIDC identity: [CLOUD-COMPUTE documentation](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/blob/main/docs/browser-session-broker.md)
 
-## Run
+## Legacy workflow policy
 
-The workflow runs on pushes that modify `.github/workflows/linux-browser-desktop.yml` and supports manual `workflow_dispatch`.
+The prototype's `.github/workflows/linux-browser-desktop.yml` is manual-only (`workflow_dispatch`). Its push and scheduled triggers were removed after migration to avoid duplicate runners and untrusted OIDC claims.
 
-Workflow: [Linux Browser Desktop](.github/workflows/linux-browser-desktop.yml)
+The deployed Broker trusts only `SYMBIOTYC/UBUNTU-RUNNER` with its exact repository ID, branch and workflow ref. OIDC tokens from this prototype repository are rejected by design. Do not attempt to restore the old schedule or broaden the Broker trust to this repository.
 
-Latest verified run: [#1](https://github.com/vladleopold/ci-cd/actions/runs/52934375231).
+## Prototype stack
 
-## Evidence
+- GitHub-hosted Ubuntu 24.04 ephemeral VM
+- Xvfb display `:99` (1440×900) and XFCE
+- Playwright-managed headed Chromium
+- x11vnc/RFB on loopback `127.0.0.1:5900`
+- noVNC/websockify on loopback `127.0.0.1:6080`
+- Desktop screenshots and startup logs uploaded as short-retention Actions artifacts
 
-Artifact name: `linux-browser-desktop-evidence`  
-Retention: 3 days  
-Files: `chromium-browser.png`, `linux-desktop.png`, and startup logs.
+This was a GitHub-hosted ephemeral desktop, not a persistent self-hosted runner. VNC/noVNC were loopback-only; never expose the prototype listener through a public tunnel.
 
-The initial run passed: Chromium opened `https://example.com`, the browser screenshot was captured, and VNC/noVNC loopback listeners were verified. The initial full-desktop capture occurred after Chromium had closed; the workflow was then patched to capture the desktop before closing Chromium. That follow-up revision still requires a new Actions run.
+## Historical verification
 
-## Network and security boundary
-
-VNC and noVNC bind to `127.0.0.1`; the workflow does not expose a public VNC endpoint. The initial VNC smoke instance uses no VNC password only because it is loopback-only and is destroyed with the hosted job. Do not add a public tunnel to this configuration without first enabling VNC authentication and Cloudflare Access.
-
-This is a GitHub-hosted ephemeral runner, not a persistent desktop or self-hosted runner. Its desktop and processes are destroyed at job completion.
-
-## Cloudflare integration
-
-Planned integration belongs in the SA Cloudflare control plane: Worker session API, short-lived session leases, GitHub Actions dispatch/cancel, GitHub OIDC verification, Cloudflare Tunnel and Access-protected noVNC ingress. No Cloudflare Worker, Tunnel, DNS record, or Access application is provisioned by this repository yet.
-
-
-## Symbiotyc Cloud handoff
-
-The Cloud-owned copy of this capability is staged in [SYMBIOTYC/CLOUD-COMPUTE PR #37](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/pull/37). It uses the workflow `.github/workflows/ubuntu-browser-desktop.yml` and a separate PR smoke workflow without OIDC. The Cloud version is intended to become the platform-owned runner template; this repository remains the prototype and evidence source.
-
-The Cloud runner PR #37 has been merged to `main` after all Linux CI, Bootstrap CI and desktop smoke checks passed. The broker has no deployed endpoint, and no public viewer is available. Do not expose this repository's loopback-only, no-password VNC listener through a public tunnel.
-
-The Cloud platform overview and API boundary are documented in:
-- [CLOUD-COMPUTE runner docs](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/tree/main/docs)
-- [SYMBIOTYC-CLOUD architecture PR #78](https://github.com/SYMBIOTYC/SYMBIOTYC-CLOUD/pull/78)
-- [Public Cloud API Wiki PR #35](https://github.com/SpineAnimator/CLOUD/pull/35)
-- [SA-Wiki integration](https://github.com/SpineAnimator/SA-wiki/blob/main/docs/118-linux-browser-desktop-runner-cloudflare-2026-12-31.md)
-
-
-Latest prototype smoke verification: [run 53013887357](https://github.com/vladleopold/ci-cd/actions/runs/53013887357) — all seven desktop smoke steps passed. This confirms the GitHub-hosted desktop stack only; no broker endpoint or public viewer is active.
+- [Prototype Broker lifecycle E2E #53115096857](https://github.com/vladleopold/ci-cd/actions/runs/53115096857) — historic test-only session: OIDC seed, two `running` heartbeats, terminal `stopped` state, Chromium and loopback VNC checks. It was executed before migration to the organization-owned Runner identity.
+- Current integration and deployment state must be taken from [CLOUD-COMPUTE Browser Session Broker docs](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/blob/main/docs/browser-session-broker.md), not from this prototype README.
