@@ -32,10 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$GH_TOKEN" ]]
-          gh api --method POST \\
-            repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches \\
-            -f ref=main \\
-            -F inputs.oidc_probe=true
+          gh api --method POST repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches -f ref=main -F inputs.oidc_probe=true
           echo "Runner dispatch accepted. The trusted Runner will claim a queued session using its own OIDC identity."
 
       - name: Publish non-sensitive result
