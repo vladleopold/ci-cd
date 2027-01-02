@@ -1,0 +1,77 @@
+name: Browser Session Controller
+
+on:
+  workflow_dispatch:
+    inputs:
+      ttl_seconds:
+        description: Requested desktop session lifetime (60–3600 seconds)
+        required: true
+        default: "900"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: browser-session-controller
+  cancel-in-progress: false
+
+jobs:
+  enqueue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate and enqueue session through Broker OIDC
+        id: enqueue
+        shell: bash
+        env:
+          BROKER_URL: ${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}
+          TTL_SECONDS: ${{ inputs.ttl_seconds }}
+        run: |
+          set -euo pipefail
+          [[ "$TTL_SECONDS" =~ ^[0-9]{1,4}$ ]]
+          (( TTL_SECONDS >= 60 && TTL_SECONDS <= 3600 ))
+
+          token_json=$(curl -fsS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=symbiotyc-browser-session-controller")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+
+          idempotency_key=$(node -e '
+            const { createHash } = require("node:crypto");
+            const h = createHash("sha256").update(process.env.GITHUB_REPOSITORY + ":" + process.env.GITHUB_RUN_ID).digest("hex").slice(0,32).split("");
+            h[12] = "5"; h[16] = ((parseInt(h[16],16) & 3) | 8).toString(16);
+            const s = h.join("");
+            process.stdout.write(s.slice(0,8)+"-"+s.slice(8,12)+"-"+s.slice(12,16)+"-"+s.slice(16,20)+"-"+s.slice(20));
+          ')
+
+          status=$(curl -sS -o /tmp/session.json -w "%{http_code}" \
+            -X POST "$BROKER_URL/v1/browser-sessions/controller" \
+            -H "Authorization: Bearer $oidc_token" \
+            -H "Content-Type: application/json" \
+            --data "$(jq -n --argjson ttl "$TTL_SECONDS" --arg key "$idempotency_key" '{ttlSeconds:$ttl,idempotencyKey:$key}')")
+
+          if [[ "$status" != "202" && "$status" != "200" ]]; then
+            jq '{ok,error}' /tmp/session.json || true
+            echo "Broker controller request failed: HTTP $status"
+            exit 1
+          fi
+
+          session_id=$(jq -er '.session.id' /tmp/session.json)
+          [[ "$session_id" =~ ^[0-9a-fA-F-]{36}$ ]]
+          echo "::add-mask::$session_id"
+          echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
+          echo "Session accepted by Broker; lifecycle is now owned by the Ubuntu Runner."
+      - name: Publish non-secret controller result
+        env:
+          SESSION_ID: ${{ steps.enqueue.outputs.session_id }}
+        run: |
+          {
+            echo "## Browser session queued"
+            echo
+            echo "- Broker accepted the request."
+            echo "- Session capability is masked and intentionally not printed."
+            echo "- The Ubuntu Runner claims queued sessions on its configured schedule."
+            echo "- Stop/status operations require the private session capability."
+          } >> "$GITHUB_STEP_SUMMARY"
