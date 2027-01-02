@@ -1,29 +1,21 @@
-name: Browser Session Controller
+name: Browser Session Runner Wake-up
 
 on:
   workflow_dispatch:
-    inputs:
-      ttl_seconds:
-        description: Requested desktop session lifetime (60–3600 seconds)
-        required: true
-        default: "900"
-        type: string
 
 permissions:
   contents: read
-  id-token: write
-  actions: read
 
 concurrency:
-  group: browser-session-controller
+  group: browser-session-runner-wakeup
   cancel-in-progress: false
 
 jobs:
-  enqueue:
+  dispatch-runner:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
-      - name: Create scoped GitHub App installation token
+      - name: Create repository-scoped GitHub App token
         id: runner-token
         uses: actions/create-github-app-token@v1
         with:
@@ -33,67 +25,26 @@ jobs:
           repositories: UBUNTU-RUNNER
           permission-actions: write
 
-      - name: Validate and enqueue session through Broker OIDC
-        id: enqueue
-        shell: bash
-        env:
-          BROKER_URL: ${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}
-          TTL_SECONDS: ${{ inputs.ttl_seconds }}
-        run: |
-          set -euo pipefail
-          [[ "$TTL_SECONDS" =~ ^[0-9]{1,4}$ ]]
-          (( TTL_SECONDS >= 60 && TTL_SECONDS <= 3600 ))
-
-          token_json=$(curl -fsS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=symbiotyc-browser-session-controller")
-          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
-
-          idempotency_key=$(node -e '
-            const { createHash } = require("node:crypto");
-            const h = createHash("sha256").update(process.env.GITHUB_REPOSITORY + ":" + process.env.GITHUB_RUN_ID).digest("hex").slice(0,32).split("");
-            h[12] = "5"; h[16] = ((parseInt(h[16],16) & 3) | 8).toString(16);
-            const s = h.join("");
-            process.stdout.write(s.slice(0,8)+"-"+s.slice(8,12)+"-"+s.slice(12,16)+"-"+s.slice(16,20)+"-"+s.slice(20));
-          ')
-
-          status=$(curl -sS -o /tmp/session.json -w "%{http_code}" \
-            -X POST "$BROKER_URL/v1/browser-sessions/controller" \
-            -H "Authorization: Bearer $oidc_token" \
-            -H "Content-Type: application/json" \
-            --data "$(jq -n --argjson ttl "$TTL_SECONDS" --arg key "$idempotency_key" '{ttlSeconds:$ttl,idempotencyKey:$key}')")
-
-          if [[ "$status" != "202" && "$status" != "200" ]]; then
-            jq '{ok,error}' /tmp/session.json || true
-            echo "Broker controller request failed: HTTP $status"
-            exit 1
-          fi
-
-          session_id=$(jq -er '.session.id' /tmp/session.json)
-          [[ "$session_id" =~ ^[0-9a-fA-F-]{36}$ ]]
-          echo "::add-mask::$session_id"
-          echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
-          echo "Session accepted by Broker; lifecycle is now owned by the Ubuntu Runner."
-      - name: Dispatch Ubuntu Runner immediately
+      - name: Wake the canonical Ubuntu Runner
         env:
           GH_TOKEN: ${{ steps.runner-token.outputs.token }}
+        shell: bash
         run: |
           set -euo pipefail
           [[ -n "$GH_TOKEN" ]]
-          gh api --method POST \
-            repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches \
-            -f ref=main \
+          gh api --method POST \\
+            repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches \\
+            -f ref=main \\
             -F inputs.oidc_probe=true
-          echo "Immediate Runner dispatch accepted; Runner claims the queued session with its own OIDC identity."
-      - name: Publish non-secret controller result
-        env:
-          SESSION_ID: ${{ steps.enqueue.outputs.session_id }}
+          echo "Runner dispatch accepted. The trusted Runner will claim a queued session using its own OIDC identity."
+
+      - name: Publish non-sensitive result
         run: |
           {
-            echo "## Browser session queued"
+            echo "## Ubuntu Runner wake-up requested"
             echo
-            echo "- Broker accepted the request."
-            echo "- Session capability is masked and intentionally not printed."
-            echo "- The workflow dispatches the Ubuntu Runner immediately using a short-lived, repository-scoped GitHub App token."
-            echo "- Runner claims the session through its own OIDC identity; the session UUID is not passed through GitHub workflow inputs."
+            echo "- The GitHub App dispatched the canonical Runner workflow."
+            echo "- The Runner checks the Broker queue using its own pinned OIDC identity."
+            echo "- This workflow does not create sessions or receive session UUIDs."
+            echo "- If the queue is empty, the Runner completes the safe OIDC probe without starting a desktop."
           } >> "$GITHUB_STEP_SUMMARY"
