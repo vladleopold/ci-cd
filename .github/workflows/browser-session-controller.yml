@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  actions: read
 
 concurrency:
   group: browser-session-controller
@@ -63,6 +64,27 @@ jobs:
           echo "::add-mask::$session_id"
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
           echo "Session accepted by Broker; lifecycle is now owned by the Ubuntu Runner."
+      - name: Create scoped GitHub App installation token
+        id: runner-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.SYMBIOTYC_RUNNER_APP_ID }}
+          private-key: ${{ secrets.SYMBIOTYC_RUNNER_APP_PRIVATE_KEY }}
+          owner: SYMBIOTYC
+          repositories: UBUNTU-RUNNER
+          permission-actions: write
+
+      - name: Dispatch Ubuntu Runner immediately
+        env:
+          GH_TOKEN: ${{ steps.runner-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          [[ -n "$GH_TOKEN" ]]
+          gh api --method POST \
+            repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches \
+            -f ref=main \
+            -F inputs.oidc_probe=true
+          echo "Immediate Runner dispatch accepted; Runner claims the queued session with its own OIDC identity."
       - name: Publish non-secret controller result
         env:
           SESSION_ID: ${{ steps.enqueue.outputs.session_id }}
@@ -72,6 +94,6 @@ jobs:
             echo
             echo "- Broker accepted the request."
             echo "- Session capability is masked and intentionally not printed."
-            echo "- The Ubuntu Runner claims queued sessions on its configured schedule."
-            echo "- Stop/status operations require the private session capability."
+            echo "- The workflow dispatches the Ubuntu Runner immediately using a short-lived, repository-scoped GitHub App token."
+            echo "- Runner claims the session through its own OIDC identity; the session UUID is not passed through GitHub workflow inputs."
           } >> "$GITHUB_STEP_SUMMARY"
