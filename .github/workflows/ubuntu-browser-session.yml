@@ -28,7 +28,7 @@ jobs:
       - name: Create six-hour session in Browser Session Broker
         id: create_session
         env:
-          BROKER_URL: https://api.symbiotyc.net
+          BROKER_URL: https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev
           TTL_SECONDS: ${{ inputs.ttl_seconds }}
         shell: bash
         run: |
@@ -93,7 +93,7 @@ jobs:
       - name: Cancel queued session when dispatch fails
         if: ${{ failure() && steps.create_session.outputs.session_id != '' && steps.dispatch.outcome != 'success' }}
         env:
-          BROKER_URL: https://api.symbiotyc.net
+          BROKER_URL: https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev
           SESSION_ID: ${{ steps.create_session.outputs.session_id }}
         shell: bash
         run: |
