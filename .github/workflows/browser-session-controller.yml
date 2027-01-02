@@ -1,0 +1,47 @@
+name: Browser Session Runner Wake-up
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-session-runner-wakeup
+  cancel-in-progress: false
+
+jobs:
+  dispatch-runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Create repository-scoped GitHub App token
+        id: runner-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.SYMBIOTYC_RUNNER_APP_ID }}
+          private-key: ${{ secrets.SYMBIOTYC_RUNNER_APP_PRIVATE_KEY }}
+          owner: SYMBIOTYC
+          repositories: UBUNTU-RUNNER
+          permission-actions: write
+
+      - name: Wake the canonical Ubuntu Runner
+        env:
+          GH_TOKEN: ${{ steps.runner-token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$GH_TOKEN" ]]
+          gh api --method POST repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches -f ref=main -F inputs.oidc_probe=true
+          echo "Runner dispatch accepted. The trusted Runner will claim a queued session using its own OIDC identity."
+
+      - name: Publish non-sensitive result
+        run: |
+          {
+            echo "## Ubuntu Runner wake-up requested"
+            echo
+            echo "- The GitHub App dispatched the canonical Runner workflow."
+            echo "- The Runner checks the Broker queue using its own pinned OIDC identity."
+            echo "- This workflow does not create sessions or receive session UUIDs."
+            echo "- If the queue is empty, the Runner completes the safe OIDC probe without starting a desktop."
+          } >> "$GITHUB_STEP_SUMMARY"

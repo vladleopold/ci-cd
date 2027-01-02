@@ -1,32 +1,54 @@
-# Linux Browser Desktop Runner — Prototype
+# SYMBIOTYC CI/CD — Browser Session Runner Wake-up
 
-**Legacy prototype.** The canonical organization-owned Runner is now [`SYMBIOTYC/UBUNTU-RUNNER`](https://github.com/SYMBIOTYC/UBUNTU-RUNNER). This repository is retained as the historical source/evidence repository and is no longer trusted by the deployed Browser Session Broker.
+This repository is a small orchestration adapter. It can wake the canonical desktop Runner immediately, but it is **not** trusted to create Browser Session Broker records.
 
-## Canonical replacement
+## Architecture
 
-- Main Runner: [SYMBIOTYC/UBUNTU-RUNNER](https://github.com/SYMBIOTYC/UBUNTU-RUNNER)
-- Desktop workflow: [linux-browser-desktop.yml](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/blob/main/.github/workflows/linux-browser-desktop.yml)
-- PR smoke workflow (no OIDC): [linux-browser-desktop-pr.yml](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/blob/main/.github/workflows/linux-browser-desktop-pr.yml)
-- Browser Session Broker deployment and exact OIDC identity: [CLOUD-COMPUTE documentation](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/blob/main/docs/browser-session-broker.md)
+- **Wake-up adapter:** this repository, `vladleopold/ci-cd`, dispatches the Runner through a narrowly scoped GitHub App installation token.
+- **Broker:** Cloudflare Worker `symbiotyc-browser-session-broker` owns the session queue and lifecycle records.
+- **Trusted executor:** [`SYMBIOTYC/UBUNTU-RUNNER`](https://github.com/SYMBIOTYC/UBUNTU-RUNNER) is the only repository whose GitHub Actions OIDC identity is accepted by the deployed Broker.
+- **Compute policy and storage:** [`SYMBIOTYC/CLOUD-COMPUTE`](https://github.com/SYMBIOTYC/CLOUD-COMPUTE).
 
-## Legacy workflow policy
+## Wake the Runner
 
-The prototype's `.github/workflows/linux-browser-desktop.yml` is manual-only (`workflow_dispatch`). Its push and scheduled triggers were removed after migration to avoid duplicate runners and untrusted OIDC claims.
+Run [Browser Session Runner Wake-up](.github/workflows/browser-session-controller.yml) manually.
 
-The deployed Broker trusts only `SYMBIOTYC/UBUNTU-RUNNER` with its exact repository ID, branch and workflow ref. OIDC tokens from this prototype repository are rejected by design. Do not attempt to restore the old schedule or broaden the Broker trust to this repository.
+The workflow:
+1. Mints a short-lived GitHub App installation token restricted to `SYMBIOTYC/UBUNTU-RUNNER` with `Actions: write`.
+2. Dispatches `linux-browser-desktop.yml` on the Runner's `main` branch with `oidc_probe=true`.
+3. The Runner claims the oldest queued session directly from the Broker using its own pinned OIDC identity. If the queue is empty, it completes the OIDC probe without launching a desktop.
 
-## Prototype stack
+This provides an immediate Runner wake-up rather than waiting for the scheduled poll. It does **not** create a session, change its TTL, or pass a session UUID through GitHub Actions inputs.
 
-- GitHub-hosted Ubuntu 24.04 ephemeral VM
-- Xvfb display `:99` (1440×900) and XFCE
-- Playwright-managed headed Chromium
-- x11vnc/RFB on loopback `127.0.0.1:5900`
-- noVNC/websockify on loopback `127.0.0.1:6080`
-- Desktop screenshots and startup logs uploaded as short-retention Actions artifacts
+## Session creation status
 
-This was a GitHub-hosted ephemeral desktop, not a persistent self-hosted runner. VNC/noVNC were loopback-only; never expose the prototype listener through a public tunnel.
+The deployed Broker API contract is:
 
-## Historical verification
+- `POST /v1/browser-sessions` — enqueue a session.
+- `POST /v1/browser-sessions/claim` — claim the oldest queued session using the canonical Runner OIDC identity.
 
-- [Prototype Broker lifecycle E2E #53115096857](https://github.com/vladleopold/ci-cd/actions/runs/53115096857) — historic test-only session: OIDC seed, two `running` heartbeats, terminal `stopped` state, Chromium and loopback VNC checks. It was executed before migration to the organization-owned Runner identity.
-- Current integration and deployment state must be taken from [CLOUD-COMPUTE Browser Session Broker docs](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/blob/main/docs/browser-session-broker.md), not from this prototype README.
+There is no `/v1/browser-sessions/controller` route in the deployed contract. The deployed Worker accepts only the pinned `SYMBIOTYC/UBUNTU-RUNNER` OIDC identity for Runner operations; this repository is intentionally not trusted by the Broker.
+
+Public session creation is currently disabled. Requests to `POST /v1/browser-sessions` return `503 session_creation_disabled` until the website has verified user identity and server-side admission / abuse controls. Do not enable public creation or broaden Broker OIDC trust as a workaround.
+
+The remaining product blocker is the authenticated website-to-Broker admission path. It must create bounded queue records server-side, enforce identity and quotas, and keep the public creation gate fail-closed until that work is deployed and verified.
+
+## GitHub App configuration
+
+Set repository Actions secrets:
+- `SYMBIOTYC_RUNNER_APP_ID`
+- `SYMBIOTYC_RUNNER_APP_PRIVATE_KEY`
+
+The App must be installed only on `SYMBIOTYC/UBUNTU-RUNNER` and have `Actions: write` permission (plus GitHub's required metadata read access). The private key is consumed by `actions/create-github-app-token`; no PAT or long-lived installation token is stored in this repository.
+
+## Security boundaries
+
+- The wake-up adapter does not request a Broker OIDC token and cannot create Broker sessions.
+- The Broker pins the Runner repository ID, organization ID, branch, workflow ref, issuer, audience and immutable subject.
+- Never broaden the Broker trust policy to this historical prototype to make the controller workflow pass.
+- Session UUIDs are bearer capabilities. Never print them in logs, summaries, analytics or public issues.
+- VNC and noVNC listeners remain loopback-only. Remote viewing requires a separately authenticated WebSocket gateway and Cloudflare Access.
+
+## Canonical executor
+
+[`SYMBIOTYC/UBUNTU-RUNNER`](https://github.com/SYMBIOTYC/UBUNTU-RUNNER) owns desktop startup, browser execution, queue claiming and session heartbeats. This repository owns only the manual wake-up dispatch.
