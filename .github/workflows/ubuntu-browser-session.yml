@@ -1,0 +1,105 @@
+name: Ubuntu browser session orchestrator
+
+on:
+  workflow_dispatch:
+    inputs:
+      ttl_seconds:
+        description: Session lifetime
+        required: true
+        type: choice
+        default: "21600"
+        options:
+          - "3600"
+          - "21600"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: ubuntu-browser-session-orchestrator
+  cancel-in-progress: false
+
+jobs:
+  enqueue-and-dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Create six-hour session in Browser Session Broker
+        id: create_session
+        env:
+          BROKER_URL: https://api.symbiotyc.net
+          TTL_SECONDS: ${{ inputs.ttl_seconds }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          idempotency_key=$(node -e '
+            const crypto = require("node:crypto");
+            const input = process.env.GITHUB_REPOSITORY + ":" + process.env.GITHUB_RUN_ID + ":" + process.env.GITHUB_RUN_ATTEMPT;
+            const b = crypto.createHash("sha256").update(input).digest().subarray(0, 16);
+            b[6] = (b[6] & 0x0f) | 0x40;
+            b[8] = (b[8] & 0x3f) | 0x80;
+            const h = b.toString("hex");
+            process.stdout.write([h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join("-"));
+          ')
+          status=$(curl -sS -o /tmp/broker-create.json -w "%{http_code}" \
+            -X POST "$BROKER_URL/v1/browser-sessions/controller-create" \
+            -H "Authorization: Bearer $oidc_token" \
+            -H "Content-Type: application/json" \
+            --data "$(jq -n --argjson ttl "$TTL_SECONDS" --arg key "$idempotency_key" '{ttlSeconds:$ttl,idempotencyKey:$key}')")
+          if [[ "$status" != "202" && "$status" != "200" ]]; then
+            echo "Broker rejected the session request (HTTP $status)."
+            jq -c '{error}' /tmp/broker-create.json 2>/dev/null || true
+            exit 1
+          fi
+          session_id=$(jq -er '.session.id' /tmp/broker-create.json)
+          [[ "$session_id" =~ ^[0-9a-fA-F-]{36}$ ]]
+          echo "::add-mask::$session_id"
+          echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
+          echo "Broker accepted a $TTL_SECONDS-second browser session."
+
+      - name: Create short-lived GitHub App installation token
+        id: runner_app
+        uses: actions/create-github-app-token@v3.3.0
+        with:
+          app-id: ${{ secrets.SYMBIOTYC_RUNNER_APP_ID }}
+          private-key: ${{ secrets.SYMBIOTYC_RUNNER_APP_PRIVATE_KEY }}
+          owner: SYMBIOTYC
+          repositories: UBUNTU-RUNNER
+          permission-actions: write
+
+      - name: Dispatch canonical Ubuntu Runner
+        id: dispatch
+        env:
+          GH_APP_TOKEN: ${{ steps.runner_app.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl -sS -o /tmp/runner-dispatch.json -w "%{http_code}" \
+            -X POST "https://api.github.com/repos/SYMBIOTYC/UBUNTU-RUNNER/actions/workflows/linux-browser-desktop.yml/dispatches" \
+            -H "Authorization: Bearer $GH_APP_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            --data '{"ref":"main"}')
+          if [[ "$status" != "204" ]]; then
+            echo "Runner workflow dispatch failed (HTTP $status)."
+            exit 1
+          fi
+          echo "Canonical Runner workflow dispatched."
+
+      - name: Cancel queued session when dispatch fails
+        if: ${{ failure() && steps.create_session.outputs.session_id != '' && steps.dispatch.outcome != 'success' }}
+        env:
+          BROKER_URL: https://api.symbiotyc.net
+          SESSION_ID: ${{ steps.create_session.outputs.session_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/stop" \
+            -H "Authorization: Bearer $oidc_token" >/dev/null
+          echo "Queued session cancelled because dispatch did not complete."
