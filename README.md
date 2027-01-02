@@ -1,32 +1,38 @@
-# Linux Browser Desktop Runner — Prototype
+# Symbiotyc CI/CD — Ubuntu Browser Session Orchestrator
 
-**Legacy prototype.** The canonical organization-owned Runner is now [`SYMBIOTYC/UBUNTU-RUNNER`](https://github.com/SYMBIOTYC/UBUNTU-RUNNER). This repository is retained as the historical source/evidence repository and is no longer trusted by the deployed Browser Session Broker.
+This repository is the master orchestrator for authorized Ubuntu browser sessions. It creates a session in the Cloudflare Browser Session Broker, then dispatches the canonical executor in [SYMBIOTYC/UBUNTU-RUNNER](https://github.com/SYMBIOTYC/UBUNTU-RUNNER).
 
-## Canonical replacement
+## Start a browser session
 
-- Main Runner: [SYMBIOTYC/UBUNTU-RUNNER](https://github.com/SYMBIOTYC/UBUNTU-RUNNER)
-- Desktop workflow: [linux-browser-desktop.yml](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/blob/main/.github/workflows/linux-browser-desktop.yml)
-- PR smoke workflow (no OIDC): [linux-browser-desktop-pr.yml](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/blob/main/.github/workflows/linux-browser-desktop-pr.yml)
-- Browser Session Broker deployment and exact OIDC identity: [CLOUD-COMPUTE documentation](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/blob/main/docs/browser-session-broker.md)
+Run the **Ubuntu browser session orchestrator** workflow from the `main` branch using `workflow_dispatch`. The default lifetime is six hours (21,600 seconds); one hour is also available.
 
-## Legacy workflow policy
+The orchestrator authenticates to the Broker with GitHub Actions OIDC. It then creates a short-lived GitHub App installation token and dispatches the Runner workflow. The session UUID is never passed as a workflow input to the Runner and is masked in Actions logs.
 
-The prototype's `.github/workflows/linux-browser-desktop.yml` is manual-only (`workflow_dispatch`). Its push and scheduled triggers were removed after migration to avoid duplicate runners and untrusted OIDC claims.
+## Required GitHub App
 
-The deployed Broker trusts only `SYMBIOTYC/UBUNTU-RUNNER` with its exact repository ID, branch and workflow ref. OIDC tokens from this prototype repository are rejected by design. Do not attempt to restore the old schedule or broaden the Broker trust to this repository.
+Create a dedicated GitHub App for this dispatch path and install it on **only** `SYMBIOTYC/UBUNTU-RUNNER`.
 
-## Prototype stack
+Required permissions:
+- Repository metadata: read-only (mandatory GitHub App permission).
+- Actions: read and write.
 
-- GitHub-hosted Ubuntu 24.04 ephemeral VM
-- Xvfb display `:99` (1440×900) and XFCE
-- Playwright-managed headed Chromium
-- x11vnc/RFB on loopback `127.0.0.1:5900`
-- noVNC/websockify on loopback `127.0.0.1:6080`
-- Desktop screenshots and startup logs uploaded as short-retention Actions artifacts
+Add these repository Actions secrets in **this** repository (`vladleopold/ci-cd`):
+- `SYMBIOTYC_RUNNER_APP_ID`
+- `SYMBIOTYC_RUNNER_APP_PRIVATE_KEY`
 
-This was a GitHub-hosted ephemeral desktop, not a persistent self-hosted runner. VNC/noVNC were loopback-only; never expose the prototype listener through a public tunnel.
+The private key must remain in GitHub Secrets and must never be pasted into chat or committed. The workflow requests an installation token scoped to the `UBUNTU-RUNNER` repository and only the Actions write permission.
 
-## Historical verification
+## Trust boundary
 
-- [Prototype Broker lifecycle E2E #53115096857](https://github.com/vladleopold/ci-cd/actions/runs/53115096857) — historic test-only session: OIDC seed, two `running` heartbeats, terminal `stopped` state, Chromium and loopback VNC checks. It was executed before migration to the organization-owned Runner identity.
-- Current integration and deployment state must be taken from [CLOUD-COMPUTE Browser Session Broker docs](https://github.com/SYMBIOTYC/CLOUD-COMPUTE/blob/main/docs/browser-session-broker.md), not from this prototype README.
+The Broker separately pins this exact controller identity:
+- Repository: `vladleopold/ci-cd` (repository ID `1309750444`)
+- Branch: `refs/heads/main`
+- Workflow: `.github/workflows/ubuntu-browser-session.yml`
+- OIDC audience: `symbiotyc-browser-session-broker`
+- Event: `workflow_dispatch` only
+
+The canonical Runner retains its own independent OIDC identity for claim and heartbeat operations. The orchestrator App token is not sent to the Runner.
+
+## Desktop exposure
+
+The Runner's x11vnc and noVNC listeners must remain bound to loopback only. This orchestrator does not publish VNC or create a public tunnel. Interactive viewing must use a separate authenticated Cloudflare Access-protected WebSocket gateway; until that gateway is verified, a running VM must not be represented as remotely viewable.
