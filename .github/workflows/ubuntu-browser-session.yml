@@ -62,7 +62,7 @@ jobs:
 
       - name: Create short-lived GitHub App installation token
         id: runner_app
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ secrets.SYMBIOTYC_RUNNER_APP_ID }}
           private-key: ${{ secrets.SYMBIOTYC_RUNNER_APP_PRIVATE_KEY }}
