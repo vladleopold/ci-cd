@@ -23,6 +23,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Create scoped GitHub App installation token
+        id: runner-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.SYMBIOTYC_RUNNER_APP_ID }}
+          private-key: ${{ secrets.SYMBIOTYC_RUNNER_APP_PRIVATE_KEY }}
+          owner: SYMBIOTYC
+          repositories: UBUNTU-RUNNER
+          permission-actions: write
+
       - name: Validate and enqueue session through Broker OIDC
         id: enqueue
         shell: bash
@@ -64,16 +74,6 @@ jobs:
           echo "::add-mask::$session_id"
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
           echo "Session accepted by Broker; lifecycle is now owned by the Ubuntu Runner."
-      - name: Create scoped GitHub App installation token
-        id: runner-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ secrets.SYMBIOTYC_RUNNER_APP_ID }}
-          private-key: ${{ secrets.SYMBIOTYC_RUNNER_APP_PRIVATE_KEY }}
-          owner: SYMBIOTYC
-          repositories: UBUNTU-RUNNER
-          permission-actions: write
-
       - name: Dispatch Ubuntu Runner immediately
         env:
           GH_TOKEN: ${{ steps.runner-token.outputs.token }}
