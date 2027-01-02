@@ -35,12 +35,6 @@ jobs:
           set -euo pipefail
           token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-browser-session-broker")
           oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
-          node -e '
-            const token = process.argv[1];
-            const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
-            const safe = Object.fromEntries(["iss","aud","sub","repository","repository_id","ref","workflow_ref","event_name"].map(key => [key, claims[key] ?? null]));
-            process.stdout.write("OIDC claim diagnostics: " + JSON.stringify(safe) + "\\n");
-          ' "$oidc_token"
           idempotency_key=$(node -e '
             const crypto = require("node:crypto");
             const input = process.env.GITHUB_REPOSITORY + ":" + process.env.GITHUB_RUN_ID + ":" + process.env.GITHUB_RUN_ATTEMPT;
