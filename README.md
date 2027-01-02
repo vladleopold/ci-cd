@@ -19,6 +19,10 @@ POST /v1/browser-sessions/controller
 
 No PAT or static bearer token is used. The session request is idempotent per workflow run.
 
+## GitHub App setup
+
+Configure repository Actions secrets `SYMBIOTYC_RUNNER_APP_ID` and `SYMBIOTYC_RUNNER_APP_PRIVATE_KEY` in this repository. The GitHub App must be installed on the `SYMBIOTYC` owner and restricted to `UBUNTU-RUNNER`, with only `Actions: write` permission. The workflow mints a short-lived installation token via `actions/create-github-app-token`; it does not use a PAT. Until these two secrets and the matching App installation are configured, the dispatch step fails closed.
+
 ## Executor hand-off limitation
 
 The Runner currently claims queued sessions from its five-minute scheduled workflow. This means session creation is authenticated and queued, but start latency is not immediate. On-demand cross-repository dispatch requires a narrowly scoped GitHub App installation credential; none is assumed or embedded in this repository. Do not expose raw VNC/noVNC listeners or add a public tunnel as a shortcut.
